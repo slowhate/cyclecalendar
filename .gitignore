@@ -1,0 +1,24 @@
+# Сборка
+.gradle/
+build/
+app/build/
+*/build/
+
+# IDE
+.idea/
+*.iml
+captures/
+.DS_Store
+
+# Локальная конфигурация (пути к SDK у каждого свои)
+local.properties
+
+# КРИТИЧНО: ключ подписи и секреты
+keyApp
+*.jks
+*.keystore
+keystore.properties
+
+# Логи
+*.log
+.cxx/
