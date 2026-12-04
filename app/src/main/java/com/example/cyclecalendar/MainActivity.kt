@@ -124,7 +124,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
-
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 
 // Прогнозный цикл: старт месячных, овуляция и окно фертильности
 data class PredictedCycle(
@@ -1187,56 +1188,79 @@ private fun SettingsPanel(
     onClientIpChange: (String) -> Unit,
     onReceiveSync: () -> Unit
 ) {
-    when (settingsTab) {
-        "appearance" -> AppearancePanel(
-            themeMode = themeMode,
-            onThemeChange = onThemeChange,
-            bgIndex = bgIndex,
-            onBgIndexChange = onBgIndexChange,
-            hasCustomBg = hasCustomBg,
-            customBgPath = customBgPath,
-            bgOverlayAlpha = bgOverlayAlpha,
-            onBgOverlayAlphaChange = onBgOverlayAlphaChange,
-            bgBlur = bgBlur,
-            onBgBlurChange = onBgBlurChange,
-            bgBrightness = bgBrightness,
-            onBgBrightnessChange = onBgBrightnessChange,
-            onPickCustomBg = onPickCustomBg,
-            onBack = { onTabChange(null) }
-        )
-        "sync" -> SyncPanel(
-            onBack = { onTabChange(null) },
-            onExport = onExport,
-            onImport = onImport,
-            importStatus = importStatus,
-            syncPin = syncPin,
-            onSyncPinChange = onSyncPinChange,
-            syncStatus = syncStatus,
-            syncServerActive = syncServerActive,
-            onStartServer = onStartServer,
-            onStopServer = onStopServer,
-            clientIp = clientIp,
-            onClientIpChange = onClientIpChange,
-            onReceiveSync = onReceiveSync
-        )
-        else -> MainMenuPanel(
-            periodDuration = periodDuration,
-            onDurationChange = onDurationChange,
-            notifyPeriod = notifyPeriod,
-            onNotifyPeriodChange = onNotifyPeriodChange,
-            notifyOvulation = notifyOvulation,
-            onNotifyOvulationChange = onNotifyOvulationChange,
-            manualCycleLength = manualCycleLength,
-            onCycleLengthChange = onCycleLengthChange,
-            statsAverage = statsAverage,
-            isEstimate = isEstimate,
-            onStatistics = onStatistics,
-            onClose = onClose,
-            onDonate = onDonate,
-            onPrivacyPolicy = onPrivacyPolicy,
-            onOpenAppearance = { onTabChange("appearance") },
-            onOpenSync = { onTabChange("sync") }
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Главное меню (фон/базовое меню) — показывается, когда нет активной вкладки
+        AnimatedVisibility(
+            visible = settingsTab == null,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            MainMenuPanel(
+                periodDuration = periodDuration,
+                onDurationChange = onDurationChange,
+                notifyPeriod = notifyPeriod,
+                onNotifyPeriodChange = onNotifyPeriodChange,
+                notifyOvulation = notifyOvulation,
+                onNotifyOvulationChange = onNotifyOvulationChange,
+                manualCycleLength = manualCycleLength,
+                onCycleLengthChange = onCycleLengthChange,
+                statsAverage = statsAverage,
+                isEstimate = isEstimate,
+                onStatistics = onStatistics,
+                onClose = onClose,
+                onDonate = onDonate,
+                onPrivacyPolicy = onPrivacyPolicy,
+                onOpenAppearance = { onTabChange("appearance") },
+                onOpenSync = { onTabChange("sync") }
+            )
+        }
+
+        // Вкладка «Оформление»
+        AnimatedVisibility(
+            visible = settingsTab == "appearance",
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it }
+        ) {
+            AppearancePanel(
+                themeMode = themeMode,
+                onThemeChange = onThemeChange,
+                bgIndex = bgIndex,
+                onBgIndexChange = onBgIndexChange,
+                hasCustomBg = hasCustomBg,
+                customBgPath = customBgPath,
+                bgOverlayAlpha = bgOverlayAlpha,
+                onBgOverlayAlphaChange = onBgOverlayAlphaChange,
+                bgBlur = bgBlur,
+                onBgBlurChange = onBgBlurChange,
+                bgBrightness = bgBrightness,
+                onBgBrightnessChange = onBgBrightnessChange,
+                onPickCustomBg = onPickCustomBg,
+                onBack = { onTabChange(null) }
+            )
+        }
+
+        // Вкладка «Синхронизация»
+        AnimatedVisibility(
+            visible = settingsTab == "sync",
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it }
+        ) {
+            SyncPanel(
+                onBack = { onTabChange(null) },
+                onExport = onExport,
+                onImport = onImport,
+                importStatus = importStatus,
+                syncPin = syncPin,
+                onSyncPinChange = onSyncPinChange,
+                syncStatus = syncStatus,
+                syncServerActive = syncServerActive,
+                onStartServer = onStartServer,
+                onStopServer = onStopServer,
+                clientIp = clientIp,
+                onClientIpChange = onClientIpChange,
+                onReceiveSync = onReceiveSync
+            )
+        }
     }
 }
 
