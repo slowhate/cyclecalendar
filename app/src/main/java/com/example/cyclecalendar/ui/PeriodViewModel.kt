@@ -39,6 +39,22 @@ class PeriodViewModel(
         .map { str -> str?.toIntOrNull()?.coerceIn(1, 10) ?: 5 }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 5)
 
+    // --- Длина цикла: ручное значение или «авто» (по статистике) ---
+    // null = авто: используется средняя по последним циклам (или оценка 28)
+    val cycleLength: StateFlow<Int?> = settingsDao.getSetting("cycle_length")
+        .map { it?.toIntOrNull()?.coerceIn(15, 60) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setCycleLength(days: Int?) {
+        viewModelScope.launch {
+            // пустая строка = «авто», чтение через toIntOrNull() даст null
+            settingsDao.setSetting(
+                SettingEntity("cycle_length", days?.coerceIn(15, 60)?.toString() ?: "")
+            )
+        }
+    }
+
+
     // Периоды нормализованы: пересекающиеся и смежные записи слиты в одну.
     // Без этого две записи («31 дек» и «1 янв») ломали статистику:
     // она считала их двумя циклами — «1 день» и «новый цикл с 1 января».
@@ -269,6 +285,7 @@ class PeriodViewModel(
         st.put("period_duration", periodDuration.value)
         st.put("notify_period", notifyPeriod.value)
         st.put("notify_ovulation", notifyOvulation.value)
+        cycleLength.value?.let { st.put("cycle_length", it) } // <-- новая строка
         root.put("settings", st)
 
         return root.toString(2)
@@ -360,6 +377,12 @@ class PeriodViewModel(
             if (st.has("notify_ovulation")) {
                 settingsDao.setSetting(
                     SettingEntity("notify_ovulation", st.getBoolean("notify_ovulation").toString())
+                )
+            }
+            if (st.has("cycle_length")) {
+                val v = st.optInt("cycle_length", -1)
+                settingsDao.setSetting(
+                    SettingEntity("cycle_length", if (v in 15..60) v.toString() else "")
                 )
             }
         }

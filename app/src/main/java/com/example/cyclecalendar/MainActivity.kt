@@ -118,6 +118,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.Icon
+
 
 // Прогнозный цикл: старт месячных, овуляция и окно фертильности
 data class PredictedCycle(
@@ -220,6 +227,7 @@ fun MainApp(viewModel: PeriodViewModel) {
     val notes by viewModel.notes.collectAsState()
     val notifyPeriod by viewModel.notifyPeriod.collectAsState()
     val notifyOvulation by viewModel.notifyOvulation.collectAsState()
+    val manualCycleLength by viewModel.cycleLength.collectAsState()
     val context = LocalContext.current
     var pendingNotifyKey by remember { mutableStateOf<String?>(null) }
 
@@ -361,6 +369,7 @@ fun MainApp(viewModel: PeriodViewModel) {
         periodStartDates.sorted().takeLast(6).toSet()
     }
     val stats = remember(recentStarts) { computeCycleStats(recentStarts) }
+    val effectiveAverage = manualCycleLength ?: stats.average
 
     val historicalCycles = remember(periodStartDates) {
         computeHistoricalCycles(periodStartDates)
@@ -372,12 +381,11 @@ fun MainApp(viewModel: PeriodViewModel) {
     // 2) Текущий цикл: овуляция и фертильность от последнего фактического старта
     //    (computeHistoricalCycles их не даёт — цикл ещё не завершён).
     // 3) Прогноз на 6 циклов вперёд от следующего старта.
-    val predictedCycles = remember(periodStartDates, stats.nextStart, stats.average, periodDuration) {
-        val avg = stats.average.toLong()
+    val predictedCycles = remember(periodStartDates, effectiveAverage, periodDuration) {
+        val avg = effectiveAverage.toLong()
         val list = mutableListOf<PredictedCycle>()
 
         fun addCycle(periodStart: LocalDate) {
-            // Овуляция цикла — за 14 дней до его условного окончания
             val ovulation = periodStart.plusDays(avg).minusDays(14)
             val fertile = (-4L..2L).map { ovulation.plusDays(it) }
             list.add(PredictedCycle(periodStart, ovulation, fertile))
@@ -385,7 +393,6 @@ fun MainApp(viewModel: PeriodViewModel) {
 
         val starts = periodStartDates.sorted()
 
-        // 1. Восстановление пропущенных циклов в разрывах прошлого
         for (i in 0 until starts.size - 1) {
             val gap = ChronoUnit.DAYS.between(starts[i], starts[i + 1])
             val missing = Math.round(gap / avg.toDouble()).toInt() - 1
@@ -394,15 +401,13 @@ fun MainApp(viewModel: PeriodViewModel) {
             }
         }
 
-        // 2. Текущий цикл: прогноз овуляции/фертильности от последнего отмеченного старта.
-        //    Прогнозные «месячные» от этой точки совпадут с фактическими и будут
-        //    подавлены проверкой в DayCell — дублирования цвета не будет.
         starts.lastOrNull()?.let { addCycle(it) }
 
-        // 3. Прогноз на 6 циклов вперёд
-        stats.nextStart?.let { first ->
+        // Прогноз на 6 циклов вперёд — от последнего фактического старта
+        starts.lastOrNull()?.let { last ->
+            val next = last.plusDays(avg)
             for (k in 0..5) {
-                addCycle(first.plusDays(k * avg))
+                addCycle(next.plusDays(k * avg))
             }
         }
 
@@ -428,6 +433,7 @@ fun MainApp(viewModel: PeriodViewModel) {
     var isEditMode by remember { mutableStateOf(false) }
     val editSnapshot = remember { mutableStateOf<List<PeriodEntity>>(emptyList()) }
     var showSettings by remember { mutableStateOf(false) }
+    var settingsTab by remember { mutableStateOf<String?>(null) } // null — меню, "appearance", "sync"
     var showStats by remember { mutableStateOf(false) }
     var showDaySheet by remember { mutableStateOf(false) }
 
@@ -443,7 +449,7 @@ fun MainApp(viewModel: PeriodViewModel) {
     }
 
     // Данные шапки считаются относительно цикла выбранного дня, а не от «сегодня»
-    val headerInfo = remember(selectedDate, allStarts, periodDays, stats) {
+    val headerInfo = remember(selectedDate, allStarts, periodDays, effectiveAverage) {
         val prev = allStarts.lastOrNull { it <= selectedDate }
         val next = allStarts.firstOrNull { it > selectedDate }
         val isPeriodDay = periodDays.contains(selectedDate)
@@ -452,7 +458,7 @@ fun MainApp(viewModel: PeriodViewModel) {
         // Длина текущего цикла: до следующего старта; отсекаем абсурдные разрывы в годах
         val cycleLen = if (prev != null && next != null) {
             ChronoUnit.DAYS.between(prev, next).toInt().coerceIn(1, 200)
-        } else stats.average
+        } else effectiveAverage
         val ovulation = prev?.plusDays((cycleLen - 14).coerceAtLeast(1).toLong())
         val daysTillOvulation = ovulation?.let { ChronoUnit.DAYS.between(selectedDate, it).toInt() }
         val probability = when {
@@ -473,8 +479,10 @@ fun MainApp(viewModel: PeriodViewModel) {
         viewModel.restorePeriods(editSnapshot.value)
         isEditMode = false
     }
-    BackHandler(enabled = showSettings) {
-        // Выход из настроек останавливает сервер синхронизации, если он ждал подключение
+    BackHandler(enabled = showSettings && settingsTab != null) {
+        settingsTab = null
+    }
+    BackHandler(enabled = showSettings && settingsTab == null) {
         if (syncServerActive) stopSyncServer()
         showSettings = false
     }
@@ -640,20 +648,30 @@ fun MainApp(viewModel: PeriodViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
+                .then(
+                    if (settingsTab == "appearance") Modifier
+                    else Modifier.background(MaterialTheme.colorScheme.surface)
+                )
         ) {
             SettingsPanel(
-                themeMode = themeMode,
-                onThemeChange = viewModel::setThemeMode,
+                settingsTab = settingsTab,
+                onTabChange = { settingsTab = it },
                 periodDuration = periodDuration,
                 onDurationChange = viewModel::setPeriodDuration,
                 notifyPeriod = notifyPeriod,
-                notifyOvulation = notifyOvulation,
                 onNotifyPeriodChange = { handleNotifyChange("notify_period", it) },
+                notifyOvulation = notifyOvulation,
                 onNotifyOvulationChange = { handleNotifyChange("notify_ovulation", it) },
-                averageCycleLength = stats.average,
+                manualCycleLength = manualCycleLength,
+                onCycleLengthChange = viewModel::setCycleLength,
+                statsAverage = stats.average,
                 isEstimate = stats.isEstimate,
                 onStatistics = { showStats = true },
+                onClose = { showSettings = false },
+                onDonate = { openDonatePage(context) },
+                onPrivacyPolicy = { openPrivacyPolicy(context) },
+                themeMode = themeMode,
+                onThemeChange = viewModel::setThemeMode,
                 bgIndex = bgIndex,
                 onBgIndexChange = viewModel::setBgIndex,
                 hasCustomBg = customBgPath != null,
@@ -669,12 +687,10 @@ fun MainApp(viewModel: PeriodViewModel) {
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 },
-                onClose = { showSettings = false },
                 onExport = {
                     exportLauncher.launch("cycle_backup_${LocalDate.now()}.json")
                 },
                 onImport = {
-                    // несколько MIME на случай, когда файловый менеджер метит json по-своему
                     importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                 },
                 importStatus = importStatus,
@@ -686,9 +702,8 @@ fun MainApp(viewModel: PeriodViewModel) {
                 onStopServer = { stopSyncServer() },
                 clientIp = clientIp,
                 onClientIpChange = { clientIp = it },
-                onReceiveSync = { receiveSync() },
-                onDonate = { openDonatePage(context) },
-                )
+                onReceiveSync = { receiveSync() }
+            )
         }
     }
 
@@ -1127,17 +1142,26 @@ private fun DayDetailsSheet(
 
 @Composable
 private fun SettingsPanel(
-    themeMode: ThemeMode,
-    onThemeChange: (ThemeMode) -> Unit,
+    settingsTab: String?,
+    onTabChange: (String?) -> Unit,
+    // главное меню
     periodDuration: Int,
     onDurationChange: (Int) -> Unit,
     notifyPeriod: Boolean,
     onNotifyPeriodChange: (Boolean) -> Unit,
     notifyOvulation: Boolean,
     onNotifyOvulationChange: (Boolean) -> Unit,
-    averageCycleLength: Int,
+    manualCycleLength: Int?,
+    onCycleLengthChange: (Int?) -> Unit,
+    statsAverage: Int,
     isEstimate: Boolean,
     onStatistics: () -> Unit,
+    onClose: () -> Unit,
+    onDonate: () -> Unit,
+    onPrivacyPolicy: () -> Unit,
+    // оформление
+    themeMode: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit,
     bgIndex: Int,
     onBgIndexChange: (Int) -> Unit,
     hasCustomBg: Boolean,
@@ -1149,8 +1173,400 @@ private fun SettingsPanel(
     bgBrightness: Int,
     onBgBrightnessChange: (Int) -> Unit,
     onPickCustomBg: () -> Unit,
+    // синхронизация
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    importStatus: String?,
+    syncPin: String,
+    onSyncPinChange: (String) -> Unit,
+    syncStatus: String?,
+    syncServerActive: Boolean,
+    onStartServer: () -> Unit,
+    onStopServer: () -> Unit,
+    clientIp: String,
+    onClientIpChange: (String) -> Unit,
+    onReceiveSync: () -> Unit
+) {
+    when (settingsTab) {
+        "appearance" -> AppearancePanel(
+            themeMode = themeMode,
+            onThemeChange = onThemeChange,
+            bgIndex = bgIndex,
+            onBgIndexChange = onBgIndexChange,
+            hasCustomBg = hasCustomBg,
+            customBgPath = customBgPath,
+            bgOverlayAlpha = bgOverlayAlpha,
+            onBgOverlayAlphaChange = onBgOverlayAlphaChange,
+            bgBlur = bgBlur,
+            onBgBlurChange = onBgBlurChange,
+            bgBrightness = bgBrightness,
+            onBgBrightnessChange = onBgBrightnessChange,
+            onPickCustomBg = onPickCustomBg,
+            onBack = { onTabChange(null) }
+        )
+        "sync" -> SyncPanel(
+            onBack = { onTabChange(null) },
+            onExport = onExport,
+            onImport = onImport,
+            importStatus = importStatus,
+            syncPin = syncPin,
+            onSyncPinChange = onSyncPinChange,
+            syncStatus = syncStatus,
+            syncServerActive = syncServerActive,
+            onStartServer = onStartServer,
+            onStopServer = onStopServer,
+            clientIp = clientIp,
+            onClientIpChange = onClientIpChange,
+            onReceiveSync = onReceiveSync
+        )
+        else -> MainMenuPanel(
+            periodDuration = periodDuration,
+            onDurationChange = onDurationChange,
+            notifyPeriod = notifyPeriod,
+            onNotifyPeriodChange = onNotifyPeriodChange,
+            notifyOvulation = notifyOvulation,
+            onNotifyOvulationChange = onNotifyOvulationChange,
+            manualCycleLength = manualCycleLength,
+            onCycleLengthChange = onCycleLengthChange,
+            statsAverage = statsAverage,
+            isEstimate = isEstimate,
+            onStatistics = onStatistics,
+            onClose = onClose,
+            onDonate = onDonate,
+            onPrivacyPolicy = onPrivacyPolicy,
+            onOpenAppearance = { onTabChange("appearance") },
+            onOpenSync = { onTabChange("sync") }
+        )
+    }
+}
+
+@Composable
+private fun MainMenuPanel(
+    periodDuration: Int,
+    onDurationChange: (Int) -> Unit,
+    notifyPeriod: Boolean,
+    onNotifyPeriodChange: (Boolean) -> Unit,
+    notifyOvulation: Boolean,
+    onNotifyOvulationChange: (Boolean) -> Unit,
+    manualCycleLength: Int?,
+    onCycleLengthChange: (Int?) -> Unit,
+    statsAverage: Int,
+    isEstimate: Boolean,
+    onStatistics: () -> Unit,
     onClose: () -> Unit,
     onDonate: () -> Unit,
+    onPrivacyPolicy: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenSync: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null
+                )
+            }
+            Text(
+                text = "Настройки",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        TextButton(onClick = onStatistics, modifier = Modifier.fillMaxWidth()) {
+            Text("Статистика", fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null
+            )
+        }
+
+        // ----- Длительность цикла: авто или вручную -----
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Длительность цикла",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (manualCycleLength != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { onCycleLengthChange(manualCycleLength - 1) },
+                        enabled = manualCycleLength > 15
+                    ) { Text("−", fontSize = 20.sp) }
+                    Text(
+                        text = "${manualCycleLength} дн. (вручную)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TextButton(
+                        onClick = { onCycleLengthChange(manualCycleLength + 1) },
+                        enabled = manualCycleLength < 60
+                    ) { Text("+", fontSize = 20.sp) }
+                }
+                TextButton(onClick = { onCycleLengthChange(null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Вернуть авто (${statsAverage} дн.)")
+                }
+            } else {
+                Text(
+                    text = if (isEstimate)
+                        "Авто: 28 дн. — оценка, точный расчёт появится после 2-го цикла"
+                    else
+                        "Авто: $statsAverage дн. — по вашим последним циклам",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                TextButton(
+                    onClick = { onCycleLengthChange(statsAverage) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Задать вручную")
+                }
+            }
+        }
+
+        // ----- Длительность месячных (как было) -----
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Длительность месячных",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = { onDurationChange(periodDuration - 1) }, enabled = periodDuration > 1) {
+                Text("−", fontSize = 20.sp)
+            }
+            Text(
+                text = "$periodDuration дн.",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+            TextButton(onClick = { onDurationChange(periodDuration + 1) }, enabled = periodDuration < 10) {
+                Text("+", fontSize = 20.sp)
+            }
+        }
+
+        // ----- Уведомления (как было) -----
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Уведомления",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            SettingSwitchRow("Напоминать о начале месячных", notifyPeriod, onNotifyPeriodChange)
+            SettingSwitchRow("Напоминать об овуляции", notifyOvulation, onNotifyOvulationChange)
+        }
+
+        // ----- Переходы в разделы -----
+        TextButton(onClick = onOpenAppearance, modifier = Modifier.fillMaxWidth()) {
+            Text("Оформление", fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null
+            )
+        }
+
+        TextButton(onClick = onOpenSync, modifier = Modifier.fillMaxWidth()) {
+            Text("Синхронизация", fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null
+            )
+        }
+
+        // ----- Поддержать автора + политика (как было) -----
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Поддержать автора",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Если приложение помогает вам — можно сказать спасибо небольшим переводом. Откроется страница доната в браузере.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = onDonate, modifier = Modifier.fillMaxWidth()) {
+                Text("☕ Поддержать")
+            }
+        }
+        TextButton(onClick = onPrivacyPolicy, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Политика конфиденциальности",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppearancePanel(
+    themeMode: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit,
+    bgIndex: Int,
+    onBgIndexChange: (Int) -> Unit,
+    hasCustomBg: Boolean,
+    customBgPath: String?,
+    bgOverlayAlpha: Int,
+    onBgOverlayAlphaChange: (Int) -> Unit,
+    bgBlur: Int,
+    onBgBlurChange: (Int) -> Unit,
+    bgBrightness: Int,
+    onBgBrightnessChange: (Int) -> Unit,
+    onPickCustomBg: () -> Unit,
+    onBack: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Гасим клики к календарю под панелью, но НЕ закрываем его — это предпросмотр
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { }
+        )
+
+        // Верхняя полупрозрачная шапка
+        Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(16.dp)
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = null
+                    )
+                }
+                Text(
+                    text = "Оформление",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+        }
+
+        // Нижняя полупрозрачная шторка: тема, фон, ползунки. Изменения применяются
+        // сразу к реальному экрану позади — предпросмотр «вживую»
+        Surface(
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 300.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Тема",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                ThemeOptionRow("Светлая", themeMode == ThemeMode.LIGHT) { onThemeChange(ThemeMode.LIGHT) }
+                ThemeOptionRow("Тёмная", themeMode == ThemeMode.DARK) { onThemeChange(ThemeMode.DARK) }
+                ThemeOptionRow("Как в системе", themeMode == ThemeMode.SYSTEM) { onThemeChange(ThemeMode.SYSTEM) }
+
+                Text(
+                    text = "Фон",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val builtIn = listOf(R.drawable.bg_1, R.drawable.bg_2, R.drawable.bg_3)
+                val labels = listOf("Фон 1", "Фон 2", "Фон 3")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        BackgroundPreview(selected = bgIndex == -1, label = "Без фона", onClick = { onBgIndexChange(-1) }) {
+                            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+                        }
+                    }
+                    items(3) { i ->
+                        BackgroundPreview(selected = bgIndex == i, label = labels[i], onClick = { onBgIndexChange(i) }) {
+                            Image(
+                                painter = painterResource(builtIn[i]),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                    item {
+                        if (hasCustomBg) {
+                            val bmp = remember(customBgPath) {
+                                customBgPath?.let {
+                                    BitmapFactory.decodeFile(it, BitmapFactory.Options().apply { inSampleSize = 4 })
+                                }
+                            }
+                            if (bmp != null) {
+                                BackgroundPreview(selected = bgIndex == 3, label = "Своя", onClick = { onBgIndexChange(3) }) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                            }
+                        }
+                        BackgroundPreview(selected = false, label = "Загрузить", onClick = onPickCustomBg) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("+", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                if (bgIndex >= 0) {
+                    SettingSliderRow("Прозрачность оверлея", bgOverlayAlpha, 0..95, true, onBgOverlayAlphaChange)
+                    SettingSliderRow("Размытие", bgBlur, 0..25, true, onBgBlurChange)
+                    SettingSliderRow("Яркость", bgBrightness, -50..50, true, onBgBrightnessChange)
+                } else {
+                    Text(
+                        text = "Выберите фон, чтобы настроить оверлей",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncPanel(
+    onBack: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     importStatus: String?,
@@ -1173,88 +1589,21 @@ private fun SettingsPanel(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.align(Alignment.CenterStart)
-            ) {
-                Text("←", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null
+                )
             }
             Text(
-                text = "Настройки",
+                text = "Синхронизация",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
 
-        Button(onClick = onStatistics, modifier = Modifier.fillMaxWidth()) {
-            Text("Статистика")
-        }
-
-        Text(
-            text = if (isEstimate) {
-                "Длительность цикла: 28 дн. (оценка, расчёт после 2-го цикла)"
-            } else {
-                "Длительность цикла: $averageCycleLength дн."
-            },
-            style = MaterialTheme.typography.bodyLarge
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Длительность месячных",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(
-                onClick = { onDurationChange(periodDuration - 1) },
-                enabled = periodDuration > 1
-            ) { Text("−", fontSize = 20.sp) }
-            Text(
-                text = "$periodDuration дн.",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-            TextButton(
-                onClick = { onDurationChange(periodDuration + 1) },
-                enabled = periodDuration < 10
-            ) { Text("+", fontSize = 20.sp) }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Уведомления",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            SettingSwitchRow(
-                label = "Напоминать о начале месячных",
-                checked = notifyPeriod,
-                onCheckedChange = onNotifyPeriodChange
-            )
-            SettingSwitchRow(
-                label = "Напоминать об овуляции",
-                checked = notifyOvulation,
-                onCheckedChange = onNotifyOvulationChange
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Тема",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            ThemeOptionRow("Светлая", themeMode == ThemeMode.LIGHT) { onThemeChange(ThemeMode.LIGHT) }
-            ThemeOptionRow("Тёмная", themeMode == ThemeMode.DARK) { onThemeChange(ThemeMode.DARK) }
-            ThemeOptionRow("Как в системе", themeMode == ThemeMode.SYSTEM) { onThemeChange(ThemeMode.SYSTEM) }
-        }
-
+        // ----- Данные: экспорт и импорт -----
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Данные",
@@ -1262,12 +1611,8 @@ private fun SettingsPanel(
                 fontWeight = FontWeight.SemiBold
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onExport, modifier = Modifier.weight(1f)) {
-                    Text("Экспорт")
-                }
-                Button(onClick = onImport, modifier = Modifier.weight(1f)) {
-                    Text("Импорт")
-                }
+                Button(onClick = onExport, modifier = Modifier.weight(1f)) { Text("Экспорт") }
+                Button(onClick = onImport, modifier = Modifier.weight(1f)) { Text("Импорт") }
             }
             if (importStatus != null) {
                 Text(
@@ -1278,7 +1623,7 @@ private fun SettingsPanel(
             }
         }
 
-        // ----- Синхронизация по Wi-Fi -----
+        // ----- Синхронизация по Wi-Fi (текст блока — без изменений из старых настроек) -----
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Синхронизация по Wi-Fi",
@@ -1338,111 +1683,6 @@ private fun SettingsPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-
-        // ----- Фон: превью + ползунки оверлея -----
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Фон",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            val builtIn = listOf(R.drawable.bg_1, R.drawable.bg_2, R.drawable.bg_3)
-            val labels = listOf("Фон 1", "Фон 2", "Фон 3")
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Без фона
-                item {
-                    BackgroundPreview(
-                        selected = bgIndex == -1,
-                        label = "Без фона",
-                        onClick = { onBgIndexChange(-1) }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surface)
-                        )
-                    }
-                }
-                // Встроенные фоны
-                items(3) { i ->
-                    BackgroundPreview(
-                        selected = bgIndex == i,
-                        label = labels[i],
-                        onClick = { onBgIndexChange(i) }
-                    ) {
-                        Image(
-                            painter = painterResource(builtIn[i]),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                }
-                // Своя картинка + кнопка загрузки
-                item {
-                    if (hasCustomBg) {
-                        val bmp = remember(customBgPath) {
-                            customBgPath?.let {
-                                BitmapFactory.decodeFile(it, BitmapFactory.Options().apply { inSampleSize = 4 })
-                            }
-                        }
-                        if (bmp != null) {
-                            BackgroundPreview(
-                                selected = bgIndex == 3,
-                                label = "Своя",
-                                onClick = { onBgIndexChange(3) }
-                            ) {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-                    }
-                    BackgroundPreview(
-                        selected = false,
-                        label = "Загрузить",
-                        onClick = onPickCustomBg
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("+", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            val bgOn = bgIndex >= 0
-            SettingSliderRow("Прозрачность оверлея", bgOverlayAlpha, 0..95, bgOn, onBgOverlayAlphaChange)
-            SettingSliderRow("Размытие", bgBlur, 0..25, bgOn, onBgBlurChange)
-            SettingSliderRow("Яркость", bgBrightness, -50..50, bgOn, onBgBrightnessChange)
-        }
-
-        // ----- Поддержать автора -----
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Поддержать автора",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Если приложение помогает вам — можно сказать спасибо небольшим переводом. Откроется страница доната в браузере.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(
-                onClick = onDonate,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("☕ Поддержать") }
         }
     }
 }
@@ -1661,5 +1901,11 @@ private fun DayCell(
 fun openDonatePage(context: android.content.Context) {
     context.startActivity(
         Intent(Intent.ACTION_VIEW, Uri.parse("https://pay.cloudtips.ru/p/e5bb9230"))
+    )
+}
+
+fun openPrivacyPolicy(context: android.content.Context) {
+    context.startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://slowhate.github.io/cyclecalendar/"))
     )
 }
