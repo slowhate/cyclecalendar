@@ -32,7 +32,7 @@ if (isReleaseBuild) {
 val appVersionName = "$major.$minor.$patch"
 
 android {
-    namespace = "com.example.cyclecalendar"
+    namespace = "com.slowhate.cyclecalendar"
     compileSdk = 37
     compileSdkMinor = 1
 
