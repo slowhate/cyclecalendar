@@ -1,12 +1,35 @@
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+// --- Автоверсия ---
+val versionPropsFile = rootProject.file("version.properties")
+val versionProps = Properties().apply {
+    if (versionPropsFile.exists()) versionPropsFile.inputStream().use { load(it) }
+}
+var major = (versionProps.getProperty("major") ?: "2").toInt()
+var minor = (versionProps.getProperty("minor") ?: "0").toInt()
+var patch = (versionProps.getProperty("patch") ?: "0").toInt()
+
+// Увеличиваем версию только при релизной сборке (APK или AAB)
+val isReleaseBuild = gradle.startParameter.taskNames.any {
+    it.contains("assembleRelease") || it.contains("bundleRelease")
+}
+if (isReleaseBuild) {
+    patch++
+    if (patch > 9) { patch = 0; minor++ }
+    if (minor > 9) { minor = 0; major++ }
+    versionProps.setProperty("major", major.toString())
+    versionProps.setProperty("minor", minor.toString())
+    versionProps.setProperty("patch", patch.toString())
+    versionProps.store(versionPropsFile.outputStream(), null)
+}
+
+val appVersionName = "$major.$minor.$patch"
 
 android {
     namespace = "com.example.cyclecalendar"
@@ -17,8 +40,14 @@ android {
         applicationId = "com.slowhate.cyclecalendar"
         minSdk = 29
         targetSdk = 37
-        versionCode = SimpleDateFormat("yyMMdd", Locale.US).format(Date()).toInt()
-        versionName = "2.${SimpleDateFormat("yyMMdd", Locale.US).format(Date())}"
+        versionCode = major * 1_000_000 + minor * 1_000 + patch
+        versionName = appVersionName
+    }
+
+    // Имя артефакта
+    //noinspection WrongGradleMethod
+    base {
+        archivesName = "Cycle-$appVersionName"
     }
 
     signingConfigs {
