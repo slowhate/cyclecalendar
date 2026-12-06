@@ -1,0 +1,3 @@
+[submodule "gradle-base"]
+	path = gradle-base
+	url = https://github.com/slowhate/gradle-base.git
