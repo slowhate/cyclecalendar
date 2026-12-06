@@ -126,6 +126,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import myapps.core.SupportAuthorSection
 
 // Прогнозный цикл: старт месячных, овуляция и окно фертильности
 data class PredictedCycle(
@@ -669,8 +670,6 @@ fun MainApp(viewModel: PeriodViewModel) {
                 isEstimate = stats.isEstimate,
                 onStatistics = { showStats = true },
                 onClose = { showSettings = false },
-                onDonate = { openDonatePage(context) },
-                onPrivacyPolicy = { openPrivacyPolicy(context) },
                 themeMode = themeMode,
                 onThemeChange = viewModel::setThemeMode,
                 bgIndex = bgIndex,
@@ -1158,8 +1157,6 @@ private fun SettingsPanel(
     isEstimate: Boolean,
     onStatistics: () -> Unit,
     onClose: () -> Unit,
-    onDonate: () -> Unit,
-    onPrivacyPolicy: () -> Unit,
     // оформление
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
@@ -1208,8 +1205,6 @@ private fun SettingsPanel(
                 isEstimate = isEstimate,
                 onStatistics = onStatistics,
                 onClose = onClose,
-                onDonate = onDonate,
-                onPrivacyPolicy = onPrivacyPolicy,
                 onOpenAppearance = { onTabChange("appearance") },
                 onOpenSync = { onTabChange("sync") }
             )
@@ -1278,8 +1273,6 @@ private fun MainMenuPanel(
     isEstimate: Boolean,
     onStatistics: () -> Unit,
     onClose: () -> Unit,
-    onDonate: () -> Unit,
-    onPrivacyPolicy: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenSync: () -> Unit
 ) {
@@ -1415,28 +1408,10 @@ private fun MainMenuPanel(
         }
 
         // ----- Поддержать автора + политика (как было) -----
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Поддержать автора",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Если приложение помогает вам — можно сказать спасибо небольшим переводом. Откроется страница доната в браузере.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = onDonate, modifier = Modifier.fillMaxWidth()) {
-                Text("☕ Поддержать")
-            }
-        }
-        TextButton(onClick = onPrivacyPolicy, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "Политика конфиденциальности",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+        SupportAuthorSection(
+            donateUrl = AppLinks.DONATE,
+            privacyUrl = AppLinks.PRIVACY
+        )
     }
 }
 
@@ -1920,16 +1895,4 @@ private fun DayCell(
             }
         }
     }
-}
-
-fun openDonatePage(context: android.content.Context) {
-    context.startActivity(
-        Intent(Intent.ACTION_VIEW, Uri.parse("https://pay.cloudtips.ru/p/e5bb9230"))
-    )
-}
-
-fun openPrivacyPolicy(context: android.content.Context) {
-    context.startActivity(
-        Intent(Intent.ACTION_VIEW, Uri.parse("https://slowhate.github.io/cyclecalendar/"))
-    )
 }
