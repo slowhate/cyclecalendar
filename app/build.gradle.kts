@@ -17,5 +17,6 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(project(":core"))
+    implementation(project(":sync"))
 }
 

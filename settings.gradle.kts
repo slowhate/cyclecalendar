@@ -35,5 +35,7 @@ dependencyResolutionManagement {
 rootProject.name = "CycleCalendar"
 include(":app")
 include(":core")
+include(":sync")
 project(":core").projectDir = file("gradle-base/core")
+project(":sync").projectDir = file("gradle-base/sync")
 

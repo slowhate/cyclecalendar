@@ -111,13 +111,10 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.time.temporal.ChronoUnit
-import com.example.cyclecalendar.sync.WifiSync
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
+import myapps.sync.WifiSync
+import myapps.sync.SyncPanel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
@@ -1562,130 +1559,6 @@ private fun AppearancePanel(
         }
     }
 }
-
-@Composable
-private fun SyncPanel(
-    onBack: () -> Unit,
-    onExport: () -> Unit,
-    onImport: () -> Unit,
-    importStatus: String?,
-    syncPin: String,
-    onSyncPinChange: (String) -> Unit,
-    syncStatus: String?,
-    syncServerActive: Boolean,
-    onStartServer: () -> Unit,
-    onStopServer: () -> Unit,
-    clientIp: String,
-    onClientIpChange: (String) -> Unit,
-    onReceiveSync: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = null
-                )
-            }
-            Text(
-                text = "Синхронизация",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
-
-        // ----- Данные: экспорт и импорт -----
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Данные",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onExport, modifier = Modifier.weight(1f)) { Text("Экспорт") }
-                Button(onClick = onImport, modifier = Modifier.weight(1f)) { Text("Импорт") }
-            }
-            if (importStatus != null) {
-                Text(
-                    text = importStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // ----- Синхронизация по Wi-Fi (текст блока — без изменений из старых настроек) -----
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Синхронизация по Wi-Fi",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Оба устройства в одной Wi-Fi сети. Источник задаёт PIN и ждёт, приёмник вводит его IP и тот же PIN — данные источника полностью заменят данные приёмника.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            // Локальный черновик PIN: экран — источник истины, БД — хранилище.
-            // Без этого асинхронный StateFlow возвращал значение с задержкой
-            // и курсор прыгал.
-            var pinDraft by remember { mutableStateOf(syncPin) }
-            OutlinedTextField(
-                value = pinDraft,
-                onValueChange = { raw ->
-                    val filtered = raw.filter { it.isDigit() }.take(6)
-                    if (filtered != pinDraft) {
-                        pinDraft = filtered
-                        onSyncPinChange(filtered)
-                    }
-                },
-                label = { Text("PIN (4–6 цифр)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (!syncServerActive) {
-                Button(
-                    onClick = onStartServer,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Отдать данные (ждать подключение)") }
-            } else {
-                OutlinedButton(
-                    onClick = onStopServer,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Остановить ожидание") }
-            }
-            OutlinedTextField(
-                value = clientIp,
-                onValueChange = onClientIpChange,
-                label = { Text("IP источника, например 192.168.1.42") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = onReceiveSync,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Принять данные") }
-            if (syncStatus != null) {
-                Text(
-                    text = syncStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun BackgroundPreview(
     selected: Boolean,
