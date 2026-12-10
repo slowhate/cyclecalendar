@@ -8,22 +8,73 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_style_a"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_launcher_style_a"
         android:supportsRtl="true"
         android:theme="@style/Theme.CycleCalendar">
+
+        <!-- Точка входа без LAUNCHER-фильтра: иконку несёт активный алиас -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:theme="@style/Theme.CycleCalendar" />
+
+        <!-- Стиль A — активен по умолчанию -->
+        <activity-alias
+            android:name="LauncherStyleA"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_a"
             android:label="@string/app_name"
-            android:theme="@style/Theme.CycleCalendar">
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- Стиль B -->
+        <activity-alias
+            android:name="LauncherStyleB"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_b"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Стиль C -->
+        <activity-alias
+            android:name="LauncherStyleC"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_c"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Стиль D -->
+        <activity-alias
+            android:name="LauncherStyleD"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_d"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 
 </manifest>

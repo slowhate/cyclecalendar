@@ -18,5 +18,6 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(project(":core"))
     implementation(project(":sync"))
+    implementation(project(":icons"))
 }
 

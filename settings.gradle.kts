@@ -36,6 +36,8 @@ rootProject.name = "CycleCalendar"
 include(":app")
 include(":core")
 include(":sync")
+include(":icons")
 project(":core").projectDir = file("gradle-base/core")
 project(":sync").projectDir = file("gradle-base/sync")
+project(":icons").projectDir = file("gradle-base/icons")
 

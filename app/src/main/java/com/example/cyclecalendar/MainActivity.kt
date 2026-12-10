@@ -126,6 +126,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.work.OneTimeWorkRequestBuilder
 import myapps.core.SupportAuthorSection
+import myapps.icons.AppIcon
+import myapps.icons.IconSwitcher
 
 // Прогнозный цикл: старт месячных, овуляция и окно фертильности
 data class PredictedCycle(
@@ -1432,6 +1434,8 @@ private fun AppearancePanel(
     onPickCustomBg: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Гасим клики к календарю под панелью, но НЕ закрываем его — это предпросмотр
         Box(
@@ -1492,6 +1496,38 @@ private fun AppearancePanel(
                 ThemeOptionRow("Светлая", themeMode == ThemeMode.LIGHT) { onThemeChange(ThemeMode.LIGHT) }
                 ThemeOptionRow("Тёмная", themeMode == ThemeMode.DARK) { onThemeChange(ThemeMode.DARK) }
                 ThemeOptionRow("Как в системе", themeMode == ThemeMode.SYSTEM) { onThemeChange(ThemeMode.SYSTEM) }
+
+                Text(
+                    text = "Иконка приложения",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                val appIcons = remember {
+                    val aliasBase = MainActivity::class.java.packageName // com.example.cyclecalendar
+                    listOf(
+                        AppIcon("A", "Темная",          "$aliasBase.LauncherStyleA", R.drawable.icon_preview_a),
+                        AppIcon("B", "Светлая",         "$aliasBase.LauncherStyleB", R.drawable.icon_preview_b),
+                        AppIcon("C", "Классика",        "$aliasBase.LauncherStyleC", R.drawable.icon_preview_c),
+                        AppIcon("D", "Классика темная", "$aliasBase.LauncherStyleD", R.drawable.icon_preview_d)
+                    )
+                }
+                var selectedIconKey by remember { mutableStateOf(IconSwitcher.getCurrent(context, appIcons).key) }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(appIcons.size) { i ->
+                        val icon = appIcons[i]
+                        IconStylePreview(
+                            selected = icon.key == selectedIconKey,
+                            label = icon.title,
+                            iconRes = icon.iconRes,
+                            onClick = {
+                                selectedIconKey = icon.key
+                                IconSwitcher.apply(context, appIcons, icon.key)
+                            }
+                        )
+                    }
+                }
 
                 Text(
                     text = "Фон",
@@ -1560,6 +1596,41 @@ private fun AppearancePanel(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun IconStylePreview(
+    selected: Boolean,
+    label: String,
+    iconRes: Int,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .clickable(onClick = onClick)
+        ) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 @Composable
