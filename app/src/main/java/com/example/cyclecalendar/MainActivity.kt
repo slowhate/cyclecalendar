@@ -101,6 +101,7 @@ import com.example.cyclecalendar.ui.theme.PredictedDark
 import com.example.cyclecalendar.ui.theme.PredictedLight
 import kotlinx.coroutines.runBlocking
 import android.graphics.BitmapFactory
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import java.io.File
@@ -123,6 +124,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.work.OneTimeWorkRequestBuilder
 import myapps.core.SupportAuthorSection
 
 // Прогнозный цикл: старт месячных, овуляция и окно фертильности
@@ -311,6 +313,7 @@ fun MainApp(viewModel: PeriodViewModel) {
 
     // --- Синхронизация: источник (сервер) и приёмник (клиент) ---
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun startSyncServer() {
         val pin = syncPin
         if (pin.isBlank()) {
