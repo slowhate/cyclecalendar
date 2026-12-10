@@ -1417,6 +1417,7 @@ private fun MainMenuPanel(
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.S)
 @Composable
 private fun AppearancePanel(
     themeMode: ThemeMode,
